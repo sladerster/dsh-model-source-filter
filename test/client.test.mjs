@@ -87,6 +87,12 @@ test('client CSS is theme-driven and contains no external assets', () => {
   assert.match(cssBlock, /forced-colors/)
   assert.doesNotMatch(source, /@import|url\(\s*['"]?https?:/)
   assert.doesNotMatch(source, /\beval\s*\(|new Function\s*\(/)
+  // The stock model menu wraps detail slots in its own scrolling `.groups`
+  // viewport. The pane must not add a second scroll container inside it.
+  const paneCss = cssBlock.match(/\.dsh-msf-pane\{([^}]*)\}/)
+  assert.ok(paneCss, 'pane rule must exist')
+  assert.doesNotMatch(paneCss[1], /overflow(?:-[xy])?\s*:\s*(?:auto|scroll)/)
+  assert.doesNotMatch(paneCss[1], /max-height\s*:/)
 })
 
 test('both English and Russian dictionaries define every referenced UI key', () => {

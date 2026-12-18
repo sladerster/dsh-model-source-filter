@@ -36,6 +36,18 @@
           "engines": {
             "dsh": ">=0.3.0-rc.4 <0.4.0"
           }
+        },
+        {
+          "version": "0.1.1",
+          "publishTimestamp": 1797606493,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/sladerster/dsh-model-source-filter.git",
+            "commit": "f42ca784810ae3b9d9edc0a30b571084966c2b3a"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.4 <0.4.0"
+          }
         }
       ]
     }

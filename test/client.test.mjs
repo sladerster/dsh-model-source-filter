@@ -112,3 +112,105 @@ test('both English and Russian dictionaries define every referenced UI key', () 
   const used = new Set([...source.matchAll(/tr\([^,]+,\s*'([^']+)'/g)].map(match => match[1]))
   for (const key of used) assert.equal(counts.get(key), 2, `used key ${key} must be translated twice`)
 })
+
+function plain(value) {
+  return JSON.parse(JSON.stringify(value))
+}
+
+test('ModLens vision routes are grouped with their base provider in catalog order', () => {
+  const { visionBaseId, normalizeView } = loadModule().__test
+  assert.equal(visionBaseId('deepseek-modlens'), 'deepseek-official')
+  assert.equal(visionBaseId('modlens-deepseek-account'), 'deepseek-account')
+  assert.equal(visionBaseId('modlens-zai'), 'zai')
+  assert.equal(visionBaseId('modlens-dsh-opencode-go'), 'dsh-opencode-go')
+  assert.equal(visionBaseId('zai'), null)
+  assert.equal(visionBaseId('modlens-'), null)
+
+  const providers = [
+    { id: 'deepseek-official', name: 'DeepSeek API', enabled: true },
+    { id: 'deepseek-account', name: 'DeepSeek Account', enabled: true },
+    { id: 'zai', name: 'zai', enabled: true },
+    { id: 'polystrata', name: 'PolyStrata (local PC)', enabled: true },
+    { id: 'nvidia', name: 'nvidia', enabled: true },
+    { id: 'deepseek-modlens', name: 'DeepSeek API (modlens vision)', enabled: true },
+    { id: 'modlens-deepseek-account', name: 'DeepSeek Account (modlens vision)', enabled: true },
+    { id: 'modlens-zai', name: 'zai (modlens vision)', enabled: true },
+    { id: 'modlens-dsh-opencode-go', name: 'DSH OpenCode Go (modlens vision)', enabled: true },
+    { id: 'dsh-opencode-go', name: 'DSH OpenCode Go', enabled: true },
+  ]
+  const before = plain(providers)
+  const view = normalizeView({ ok: true, providers, filtering: true, available: true })
+  assert.deepEqual(plain(providers), before, 'grouping must not mutate the response')
+  assert.equal(view.providers.length, 10, 'raw provider rows remain available in the store')
+  assert.deepEqual(plain(view.groups.map(group => [group.id, group.companions.map(item => item.id)])), [
+    ['deepseek-official', ['deepseek-modlens']],
+    ['deepseek-account', ['modlens-deepseek-account']],
+    ['zai', ['modlens-zai']],
+    ['polystrata', []],
+    ['nvidia', []],
+    ['dsh-opencode-go', ['modlens-dsh-opencode-go']],
+  ])
+})
+
+test('grouping keeps independent ids and handles companion ordering or a missing base', () => {
+  const { groupProviders, groupStatus, summarizeGroups } = loadModule().__test
+  const reversed = groupProviders([
+    { id: 'modlens-zai', name: 'zai (modlens vision)', enabled: false },
+    { id: 'zai', name: 'zai', enabled: true },
+    { id: 'nvidia', name: 'nvidia', enabled: false },
+  ])
+  assert.deepEqual(plain(reversed.map(group => [group.id, group.companions.map(item => item.id)])), [
+    ['zai', ['modlens-zai']],
+    ['nvidia', []],
+  ])
+  assert.equal(groupStatus(reversed[0]), 'partial')
+  assert.equal(groupStatus(reversed[1]), 'off')
+  assert.deepEqual(plain(summarizeGroups(reversed)), { total: 2, hidden: 1, partial: 1, on: 0 })
+
+  const lonely = groupProviders([{ id: 'modlens-zai', name: 'zai (modlens vision)', enabled: true }])
+  assert.deepEqual(plain(lonely.map(group => [group.id, group.companions.length, groupStatus(group)])), [
+    ['modlens-zai', 0, 'on'],
+  ])
+
+  const switched = groupProviders([
+    { id: 'zai', name: 'zai', enabled: false },
+    { id: 'modlens-zai', name: 'zai (modlens vision)', enabled: true },
+  ])
+  assert.equal(groupStatus(switched[0]), 'partial', 'a base off with its vision route on stays partially visible')
+  assert.deepEqual(plain(switched[0].companions.map(item => item.id)), ['modlens-zai'])
+})
+
+test('grouped summaries count fully hidden and partially enabled sources', () => {
+  const { normalizeView, summarizeGroups } = loadModule().__test
+  const view = normalizeView({ ok: true, providers: [
+    { id: 'deepseek-official', name: 'DeepSeek API', enabled: false },
+    { id: 'deepseek-modlens', name: 'DeepSeek API (modlens vision)', enabled: false },
+    { id: 'deepseek-account', name: 'DeepSeek Account', enabled: false },
+    { id: 'modlens-deepseek-account', name: 'DeepSeek Account (modlens vision)', enabled: false },
+    { id: 'zai', name: 'zai', enabled: false },
+    { id: 'modlens-zai', name: 'zai (modlens vision)', enabled: false },
+    { id: 'polystrata', name: 'PolyStrata (local PC)', enabled: false },
+    { id: 'nvidia', name: 'nvidia', enabled: false },
+    { id: 'dsh-opencode-go', name: 'DSH OpenCode Go', enabled: true },
+    { id: 'modlens-dsh-opencode-go', name: 'DSH OpenCode Go (modlens vision)', enabled: false },
+  ], filtering: true, available: true })
+  assert.equal(view.providers.length, 10)
+  assert.equal(view.hiddenCount, 9, 'raw route count stays available for protocol compatibility')
+  assert.equal(view.groups.length, 6)
+  assert.deepEqual(plain(summarizeGroups(view.groups)), { total: 6, hidden: 5, partial: 1, on: 0 })
+
+  for (const group of view.groups) group.provider.enabled = true
+  for (const group of view.groups) for (const companion of group.companions) companion.enabled = true
+  assert.deepEqual(plain(summarizeGroups(view.groups)), { total: 6, hidden: 0, partial: 0, on: 6 })
+})
+
+test('client renders a provider group with its localized vision row and switches', () => {
+  assert.match(source, /'data-dsh-msf-group-count': String\(summary\.total\)/)
+  assert.match(source, /'data-dsh-msf-provider-group': group\.id/)
+  assert.match(source, /'aria-labelledby': baseNameId/)
+  assert.match(source, /renderProviderRow\(group\.companions\[i\], baseNameId \+ '-vision-' \+ i, true\)/)
+  assert.match(source, /vision \? tr\(props\.t, 'group\.vision'\) : provider\.name/)
+  assert.match(source, /'data-dsh-msf-provider': provider\.id/)
+  assert.match(source, /summary\.partial > 0[\s\S]{0,160}'pane\.summaryPartial'/)
+  assert.match(source, /hidden > 0\) meta = tr\(props\.t, 'options\.hiddenPartial'/)
+})

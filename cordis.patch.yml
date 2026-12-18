@@ -1,0 +1,4 @@
+# Bundle patch: inserts this package as one plugin row when the bundle is enabled.
+- insert:
+    - id: dsh-model-source-filter
+      name: dsh-model-source-filter

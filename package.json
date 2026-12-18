@@ -1,0 +1,45 @@
+{
+  "name": "dsh-model-source-filter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hide unused model sources (providers) from the DSH chat model picker and restore them anytime.",
+  "homepage": "https://github.com/sladerster/dsh-model-source-filter#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sladerster/dsh-model-source-filter.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sladerster/dsh-model-source-filter/issues"
+  },
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./core": "./lib/core.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/core.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "test"
+  ],
+  "scripts": {
+    "test": "node --test --test-isolation=none"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [],
+      "platform": "web"
+    }
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

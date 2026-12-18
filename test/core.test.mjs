@@ -2,15 +2,21 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   MAX_PROVIDER_ID_LENGTH,
+  MAX_TOGGLE_IDS,
   buildStateView,
   filterCatalog,
   gateRequest,
   normalizeDisabled,
   parseStateText,
+  reconcileDisabled,
   resolveStatePath,
   serializeState,
+  validateToggleIdsPayload,
   validateToggleJson,
   validateTogglePayload,
+  validateToggleRequestJson,
+  validateToggleRequestPayload,
+  visionBaseId,
 } from '../lib/core.js'
 
 const catalog = () => ({
@@ -147,6 +153,92 @@ test('validateToggleJson rejects non-JSON and bad encodings', () => {
   for (const text of ['', '{', 'undefined', '{"id":"zai","enabled":false} trailing', '{"id":"zai","enabled":false}{}', '\ufeff{"id":"zai","enabled":false}']) {
     assert.equal(validateToggleJson(text, allowed).ok, false, JSON.stringify(text))
   }
+})
+
+test('visionBaseId maps ModLens wrappers to their base routes', () => {
+  assert.equal(visionBaseId('deepseek-modlens'), 'deepseek-official')
+  assert.equal(visionBaseId('modlens-zai'), 'zai')
+  assert.equal(visionBaseId('modlens-dsh-opencode-go'), 'dsh-opencode-go')
+  assert.equal(visionBaseId('zai'), null)
+  assert.equal(visionBaseId('modlens-'), null)
+  assert.equal(visionBaseId(''), null)
+})
+
+test('reconcileDisabled makes every present wrapper follow its base route', () => {
+  const ids = ['zai', 'modlens-zai', 'dsh-opencode-go', 'modlens-dsh-opencode-go']
+  // Legacy mixed state: zai off without its wrapper, OpenCode Go on with its wrapper off.
+  assert.deepEqual(reconcileDisabled(['zai', 'modlens-dsh-opencode-go', 'ghost'], ids), {
+    disabled: ['ghost', 'modlens-zai', 'zai'], changed: true,
+  })
+  // A hidden base pulls its wrapper into the hidden set even if the wrapper was on.
+  assert.deepEqual(reconcileDisabled(['zai'], ids), {
+    disabled: ['modlens-zai', 'zai'], changed: true,
+  })
+  // A visible base enables its wrapper even if the wrapper was previously off.
+  assert.deepEqual(reconcileDisabled(['modlens-zai'], ids), {
+    disabled: [], changed: true,
+  })
+  // Orphan wrappers and unknown ids outside the present pair are untouched.
+  assert.deepEqual(reconcileDisabled(['ghost'], ['zai', 'modlens-zai']), {
+    disabled: ['ghost'], changed: false,
+  })
+  assert.deepEqual(reconcileDisabled(['modlens-zai'], ['zai']), {
+    disabled: ['modlens-zai'], changed: false,
+  })
+  // Already canonical state is a stable no-op.
+  assert.deepEqual(reconcileDisabled(['modlens-zai', 'zai'], ids), {
+    disabled: ['modlens-zai', 'zai'], changed: false,
+  })
+})
+
+test('validateToggleIdsPayload accepts one atomic group and refuses malformed groups', () => {
+  const allowed = new Set(['zai', 'modlens-zai', 'deepseek'])
+  assert.deepEqual(validateToggleIdsPayload({ ids: ['zai', 'modlens-zai'], enabled: false }, allowed), {
+    ok: true, value: { ids: ['zai', 'modlens-zai'], enabled: false },
+  })
+  assert.deepEqual(validateToggleIdsPayload({ enabled: true, ids: ['zai'] }, allowed), {
+    ok: true, value: { ids: ['zai'], enabled: true },
+  })
+  const invalid = [
+    null, undefined, [], ['zai'], 'zai', {},
+    { ids: [], enabled: false },
+    { ids: ['zai'], enabled: 'false' },
+    { ids: 'zai', enabled: false },
+    { ids: [7], enabled: false },
+    { ids: ['zai', 'zai'], enabled: false },
+    { ids: ['zai', ' zai'], enabled: false },
+    { ids: ['zai\u0000'], enabled: false },
+    { ids: Array.from({ length: MAX_TOGGLE_IDS + 1 }, (_, index) => `id-${index}`), enabled: false },
+    { ids: ['zai'], enabled: false, extra: true },
+    { ids: ['zai'], enabled: false, id: 'zai' },
+  ]
+  for (const payload of invalid) {
+    const result = validateToggleIdsPayload(payload, allowed)
+    assert.equal(result.ok, false, JSON.stringify(payload))
+    assert.equal(result.status, 400, JSON.stringify(payload))
+    assert.match(result.error, /^invalid-|^duplicate-id$/)
+  }
+  assert.deepEqual(validateToggleIdsPayload({ ids: ['zai', 'unknown'], enabled: false }, allowed), {
+    ok: false, status: 404, error: 'unknown-provider',
+  })
+  assert.deepEqual(validateToggleIdsPayload({ ids: ['__proto__'], enabled: false }, allowed), {
+    ok: false, status: 404, error: 'unknown-provider',
+  })
+})
+
+test('request validator normalizes legacy single-id bodies and accepts ids arrays', () => {
+  const allowed = ['zai', 'modlens-zai']
+  assert.deepEqual(validateToggleRequestPayload({ id: 'zai', enabled: false }, allowed), {
+    ok: true, value: { ids: ['zai'], enabled: false },
+  })
+  assert.deepEqual(validateToggleRequestJson('{"id":"zai","enabled":true}', allowed), {
+    ok: true, value: { ids: ['zai'], enabled: true },
+  })
+  assert.deepEqual(validateToggleRequestJson('{"ids":["zai","modlens-zai"],"enabled":false}', allowed), {
+    ok: true, value: { ids: ['zai', 'modlens-zai'], enabled: false },
+  })
+  assert.equal(validateToggleRequestJson('{"ids":', allowed).ok, false)
+  assert.equal(validateToggleRequestPayload({ ids: [''], enabled: false }, allowed).ok, false)
 })
 
 function request(overrides = {}) {

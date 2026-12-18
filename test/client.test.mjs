@@ -63,8 +63,9 @@ test('client uses the documented slots, route constants and stock menu pane hook
 test('client builds native accessible controls with keyboard handling and error states', () => {
   assert.match(source, /h\('button',[\s\S]*?type: 'button',\s*role: 'menuitem',/)
   assert.match(source, /h\('button', \{[\s\S]*?type: 'button',\s*role: 'switch',/)
-  assert.match(source, /'aria-checked': provider\.enabled \? 'true' : 'false'/)
+  assert.match(source, /'aria-checked': isOn \? 'true' : 'false'/)
   assert.match(source, /'aria-labelledby': nameId/)
+  assert.match(source, /'aria-describedby': group\.companions\.length > 0 \? detailId : undefined/)
   assert.match(source, /'data-dsh-msf-switch': 'true'/)
   assert.match(source, /disabled: controlsDisabled/)
   assert.match(source, /role: 'alert'/)
@@ -103,7 +104,7 @@ test('both English and Russian dictionaries define every referenced UI key', () 
   const required = [
     'options.label', 'options.hiddenCount', 'options.allVisible', 'options.unavailable', 'options.loading',
     'pane.title', 'pane.summary', 'pane.hint', 'pane.loading', 'pane.refreshing', 'pane.empty', 'pane.listLabel', 'pane.retry',
-    'row.on', 'row.off', 'row.saving', 'error.network', 'error.auth', 'error.forbidden', 'error.notFound', 'error.tooLarge', 'error.server', 'error.invalid', 'error.generic',
+    'row.on', 'row.off', 'row.partial', 'row.saving', 'group.controlsVision', 'error.network', 'error.auth', 'error.forbidden', 'error.notFound', 'error.tooLarge', 'error.server', 'error.invalid', 'error.generic',
   ]
   for (const key of required) assert.equal(counts.get(key), 2, `${key} must exist in en and ru`)
   assert.match(ui, /Источники моделей/)
@@ -204,13 +205,36 @@ test('grouped summaries count fully hidden and partially enabled sources', () =>
   assert.deepEqual(plain(summarizeGroups(view.groups)), { total: 6, hidden: 0, partial: 0, on: 6 })
 })
 
-test('client renders a provider group with its localized vision row and switches', () => {
+test('client renders one combined switch per source and sends all group ids atomically', () => {
+  const { normalizeView, groupIds, groupSwitchOn } = loadModule().__test
+  const view = normalizeView({ ok: true, providers: [
+    { id: 'zai', name: 'zai', enabled: false },
+    { id: 'modlens-zai', name: 'zai (modlens vision)', enabled: false },
+    { id: 'dsh-opencode-go', name: 'DSH OpenCode Go', enabled: true },
+    { id: 'modlens-dsh-opencode-go', name: 'DSH OpenCode Go (modlens vision)', enabled: false },
+    { id: 'nvidia', name: 'nvidia', enabled: true },
+  ], filtering: true, available: true })
+  const [zaiGroup, opencodeGroup, nvidiaGroup] = view.groups
+  assert.deepEqual(plain(groupIds(zaiGroup)), ['zai', 'modlens-zai'])
+  assert.deepEqual(plain(groupIds(opencodeGroup)), ['dsh-opencode-go', 'modlens-dsh-opencode-go'])
+  assert.deepEqual(plain(groupIds(nvidiaGroup)), ['nvidia'])
+  assert.equal(groupSwitchOn(zaiGroup), false, 'both routes off')
+  assert.equal(groupSwitchOn(opencodeGroup), false, 'a mixed group is not fully on; one click enables both')
+  assert.equal(groupSwitchOn(nvidiaGroup), true)
+  assert.equal(view.groups.length, 3, 'companions never render as separate cards')
+
+  assert.match(source, /function groupIds\(group\) \{[\s\S]*?var ids = \[group\.provider\.id\][\s\S]*?ids\.push\(group\.companions\[i\]\.id\)/)
+  assert.match(source, /renderProviderRow\(group, baseNameId, baseNameId \+ '-detail'\)/)
+  assert.doesNotMatch(source, /renderProviderRow\(group\.companions\[i\]/, 'no per-wrapper switch rows remain')
+  assert.match(source, /store\.toggle\(groupIds\(group\), !groupSwitchOn\(group\)\)/)
+  assert.match(source, /request\('POST', TOGGLE_ROUTE, \{ ids: ids\.slice\(\), enabled: enabled === true \}\)/)
+  assert.match(source, /'data-dsh-msf-provider-ids': ids\.join\(' '\)/)
+  assert.match(source, /tr\(props\.t, 'group\.controlsVision'\)/)
+  assert.doesNotMatch(source, /dsh-msf-row-vision/)
   assert.match(source, /'data-dsh-msf-group-count': String\(summary\.total\)/)
   assert.match(source, /'data-dsh-msf-provider-group': group\.id/)
   assert.match(source, /'aria-labelledby': baseNameId/)
-  assert.match(source, /renderProviderRow\(group\.companions\[i\], baseNameId \+ '-vision-' \+ i, true\)/)
-  assert.match(source, /vision \? tr\(props\.t, 'group\.vision'\) : provider\.name/)
-  assert.match(source, /'data-dsh-msf-provider': provider\.id/)
+  assert.match(source, /'data-dsh-msf-provider': group\.provider\.id/)
   assert.match(source, /summary\.partial > 0[\s\S]{0,160}'pane\.summaryPartial'/)
   assert.match(source, /hidden > 0\) meta = tr\(props\.t, 'options\.hiddenPartial'/)
 })

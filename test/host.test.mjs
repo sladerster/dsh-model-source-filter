@@ -316,6 +316,77 @@ test('saved ids of absent providers are harmless and hide the provider if it rea
   } finally { host.dispose() }
 })
 
+function visionFixtures() {
+  return [
+    { id: 'zai', name: 'Z.AI', models: [{ id: 'glm-5', name: 'GLM-5' }] },
+    { id: 'modlens-zai', name: 'zai (modlens vision)', models: [{ id: 'glm-5', name: 'GLM-5' }] },
+    { id: 'dsh-opencode-go', name: 'DSH OpenCode Go', models: [{ id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }] },
+    { id: 'modlens-dsh-opencode-go', name: 'DSH OpenCode Go (modlens vision)', models: [{ id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }] },
+  ]
+}
+
+test('legacy independently-switched ModLens routes migrate atomically on first read', async t => {
+  const dir = await freshDir(t)
+  const statePath = path.join(dir, 'model-source-filter', 'state.json')
+  await mkdir(path.dirname(statePath), { recursive: true })
+  // Old mixed state: zai off without its wrapper, OpenCode Go on with its wrapper off.
+  await writeFile(statePath, JSON.stringify({ version: 1, disabled: ['zai', 'modlens-dsh-opencode-go', 'ghost'] }))
+  const host = await createHost({ dir, providers: visionFixtures() })
+  try {
+    const state = await call(host.routes.get('/__dsh-model-source-filter/state'))
+    assert.equal(state.status, 200)
+    assert.deepEqual(state.json.providers.map(provider => [provider.id, provider.enabled]), [
+      ['zai', false], ['modlens-zai', false], ['dsh-opencode-go', true], ['modlens-dsh-opencode-go', true],
+    ])
+    assert.equal(state.json.hiddenCount, 2)
+    assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), { version: 1, disabled: ['ghost', 'modlens-zai', 'zai'] })
+    const catalog = await host.catalog()
+    assert.deepEqual(catalog.groups.map(group => group.id), ['dsh-opencode-go', 'modlens-dsh-opencode-go'])
+    assert.deepEqual(catalog.routableProviders, ['dsh-opencode-go', 'modlens-dsh-opencode-go'])
+    assert.deepEqual(catalog.failures, [])
+    const rewritten = await readFile(statePath, 'utf8')
+    assert.equal((await call(host.routes.get('/__dsh-model-source-filter/state'))).status, 200)
+    assert.equal(await readFile(statePath, 'utf8'), rewritten, 'already-canonical state is left untouched')
+  } finally { host.dispose() }
+})
+
+test('one POST toggles a base provider and its ModLens wrapper atomically', async t => {
+  const dir = await freshDir(t)
+  const host = await createHost({ dir, providers: visionFixtures() })
+  const statePath = path.join(dir, 'model-source-filter', 'state.json')
+  try {
+    const ids = ['dsh-opencode-go', 'modlens-dsh-opencode-go']
+    const before = host.emitted.length
+    const off = await postToggle(host, { ids, enabled: false })
+    assert.equal(off.status, 200)
+    assert.equal(off.json.hiddenCount, 2)
+    assert.deepEqual(off.json.providers.map(provider => [provider.id, provider.enabled]), [
+      ['zai', true], ['modlens-zai', true], ['dsh-opencode-go', false], ['modlens-dsh-opencode-go', false],
+    ])
+    assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), { version: 1, disabled: ['dsh-opencode-go', 'modlens-dsh-opencode-go'] })
+    assert.deepEqual((await host.catalog()).groups.map(group => group.id), ['zai', 'modlens-zai'])
+    assert.equal(host.emitted.length, before + 1, 'one catalog change event for the whole group')
+
+    const on = await postToggle(host, { ids: ids.slice().reverse(), enabled: true })
+    assert.equal(on.status, 200)
+    assert.equal(on.json.hiddenCount, 0)
+    assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), { version: 1, disabled: [] })
+    assert.deepEqual((await host.catalog()).groups.map(group => group.id), ['zai', 'modlens-zai', 'dsh-opencode-go', 'modlens-dsh-opencode-go'])
+    assert.equal(host.emitted.length, before + 2)
+
+    for (const [payload, status, error] of [
+      [{ ids: [], enabled: false }, 400, 'invalid-ids'],
+      [{ ids: [ids[0], ids[0]], enabled: false }, 400, 'duplicate-id'],
+      [{ ids: [ids[0], 'ghost'], enabled: false }, 404, 'unknown-provider'],
+    ]) {
+      const refused = await postToggle(host, payload)
+      assert.equal(refused.status, status)
+      assert.deepEqual(refused.json, { ok: false, error })
+    }
+    assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), { version: 1, disabled: [] }, 'refused groups leave state untouched')
+  } finally { host.dispose() }
+})
+
 test('a corrupt or wrongly shaped state file falls back to all enabled and can be repaired by a toggle', async t => {
   for (const content of ['{not json', '{"disabled": "zai"}', 'null', '[]']) {
     const dir = await freshDir(t)

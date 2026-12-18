@@ -1,6 +1,6 @@
 {
   "name": "dsh-model-source-filter",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Hide unused model sources (providers) from the DSH chat model picker and restore them anytime.",
   "homepage": "https://github.com/sladerster/dsh-model-source-filter#readme",

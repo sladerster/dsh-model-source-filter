@@ -4,6 +4,17 @@
 
 Репозиторий: <https://github.com/sladerster/dsh-model-source-filter>.
 
+## Установка из индекса магазина DSH
+
+В корне репозитория лежит `index.json` формата 1 для витрины плагинов DSH. Чтобы установить плагин из неё в DSH 0.3.0-rc.4:
+
+1. Откройте **Plugins → Installed → Experimental plugins** и включите **Custom plugin indexes**.
+2. Откройте **Plugin Market / Discover → Add index source**.
+3. Укажите адрес индекса `https://raw.githubusercontent.com/sladerster/dsh-model-source-filter/main/index.json` (или адрес Git-репозитория `https://github.com/sladerster/dsh-model-source-filter`).
+4. Найдите в витрине **Model Source Filter / Фильтр источников моделей** и нажмите **Install**. Магазин установит пакет из Git-коммита `dc1708b745de0925d5400e8c3c68bee86c2f1795`, закреплённого в индексе версии `0.1.0`.
+
+При выпуске новой версии в `index.json` добавляется запись с новой версией, Unix-временем публикации и SHA коммита релиза.
+
 ## Что умеет
 
 - Показывает все источники из нефильтрованного каталога DSH (`groups` и `failures`), включая выключенные и временно недоступные.

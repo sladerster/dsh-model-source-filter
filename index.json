@@ -1,0 +1,43 @@
+{
+  "format": 1,
+  "title": {
+    "en": "DSH Model Source Filter",
+    "ru": "Фильтр источников моделей DSH"
+  },
+  "description": {
+    "en": "Hide unused model sources in the DSH chat model picker.",
+    "ru": "Скрывает неиспользуемые источники моделей в меню выбора модели DSH."
+  },
+  "plugins": [
+    {
+      "name": "dsh-model-source-filter",
+      "title": {
+        "en": "Model Source Filter",
+        "ru": "Фильтр источников моделей"
+      },
+      "description": {
+        "en": "Hide unused model sources (providers) and restore them anytime.",
+        "ru": "Скрывает неиспользуемые источники моделей и возвращает их обратно одним переключателем."
+      },
+      "author": "sladerster",
+      "homepage": "https://github.com/sladerster/dsh-model-source-filter",
+      "repository": {
+        "url": "https://github.com/sladerster/dsh-model-source-filter"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1797603720,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/sladerster/dsh-model-source-filter.git",
+            "commit": "dc1708b745de0925d5400e8c3c68bee86c2f1795"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.4 <0.4.0"
+          }
+        }
+      ]
+    }
+  ]
+}
